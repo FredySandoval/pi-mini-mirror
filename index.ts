@@ -1,7 +1,37 @@
 import type { ExtensionAPI, ExtensionContext } from '@mariozechner/pi-coding-agent';
 import { createServer, type Server, type ServerResponse } from 'node:http';
-import { readFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
+import { readFileSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { networkInterfaces, homedir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+
+export function suspendMachine(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    execFile('systemctl', ['suspend'], { timeout: 15000, maxBuffer: 8192 }, error => error ? reject(error) : resolve());
+  });
+}
+
+export function readPreferences(file = join(homedir(), '.pi/mini-mirror/settings.json')): Record<string, unknown> {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid mirror settings');
+    return value;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+}
+export function validFontSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 6 && value <= 28;
+}
+function saveFontSize(fontSize: number) {
+  const dir = join(homedir(), '.pi/mini-mirror'), file = join(dir, 'settings.json');
+  const preferences = { ...readPreferences(file), fontSize };
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = join(dir, `settings.${process.pid}.tmp`);
+  writeFileSync(temp, JSON.stringify(preferences, null, 2) + '\n', { mode: 0o600 });
+  renameSync(temp, file);
+}
 
 export type MirrorMessage = { id: string; role: string; text: string; name?: string; state?: string; streaming?: boolean };
 type Message = { role: string; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; isError?: boolean; errorMessage?: string };
@@ -46,6 +76,15 @@ export default function mirror(pi: ExtensionAPI) {
     for (const [id, m] of runtime.temporary) messages.set(id, m);
     return { session: binding?.ctx.sessionManager.getSessionId(), messages: [...messages.values()], busy: binding ? !binding.ctx.isIdle() : false };
   };
+  const modelsFor = (ctx: ExtensionContext) => ctx.scopedModels?.length ? ctx.scopedModels.map(entry => entry.model) : ctx.modelRegistry.getAvailable();
+  const settings = () => {
+    const ctx = runtime.binding?.ctx;
+    const fontSize = readPreferences().fontSize;
+    return { fontSize: validFontSize(fontSize) ? fontSize : 16,
+      models: ctx ? modelsFor(ctx).map(model => ({ id: `${model.provider}/${model.id}`, name: model.name })) : [],
+      model: ctx?.model ? `${ctx.model.provider}/${ctx.model.id}` : '', busy: ctx ? !ctx.isIdle() : true };
+  };
+  pi.on('model_select', (_event, ctx) => { runtime.binding = { pi, ctx }; broadcast('settings', settings()); });
   // Serialize transport changes across commands and extension instances. A failed
   // transition must not prevent subsequent starts or stops from running.
   const transition = (action: () => Promise<void>) => {
@@ -115,7 +154,11 @@ export default function mirror(pi: ExtensionAPI) {
             const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
             res.setHeader('X-Content-Type-Options', 'nosniff');
             const path = req.url;
-            if (path === '/message') {
+            if (path === '/settings' && req.method === 'GET') {
+              try { json(200, settings()); } catch { json(500, { error: 'Unable to read mirror settings' }); }
+              return;
+            }
+            if (path === '/message' || path === '/settings' || path === '/model' || path === '/suspend') {
               if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); json(405, { ok: false, error: 'Use POST' }); return; }
               if (!req.headers['content-type']?.startsWith('application/json')) { json(415, { ok: false, error: 'Expected application/json' }); req.resume(); return; }
               if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) { json(403, { ok: false, error: 'Cross-origin request rejected' }); req.resume(); return; }
@@ -128,12 +171,35 @@ export default function mirror(pi: ExtensionAPI) {
                 }
                 let body;
                 try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { json(400, { ok: false, error: 'Invalid JSON' }); return; }
+                if (path === '/suspend') {
+                  if (body?.confirm !== true) { json(400, { error: 'Explicit confirmation is required' }); return; }
+                  try {
+                    await suspendMachine();
+                    json(200, { ok: true });
+                  } catch { json(500, { error: 'Unable to suspend this machine. Check systemctl permissions and system logs.' }); }
+                  return;
+                }
+                if (path === '/settings') {
+                  if (!body || !validFontSize(body.fontSize)) { json(400, { error: 'Font size must be an integer from 6 to 28' }); return; }
+                  saveFontSize(body.fontSize);
+                  broadcast('preferences', { fontSize: body.fontSize });
+                  json(200, { ok: true }); return;
+                }
+                if (path === '/model') {
+                  const binding = runtime.binding;
+                  if (!binding) { json(503, { error: 'Session is switching; retry shortly' }); return; }
+                  if (!binding.ctx.isIdle()) { json(409, { error: 'Wait until Pi is idle before changing models' }); return; }
+                  const model = modelsFor(binding.ctx).find(model => `${model.provider}/${model.id}` === body?.model);
+                  if (!model) { json(400, { error: 'Model is not available in this session' }); return; }
+                  if (!await binding.pi.setModel(model)) { json(400, { error: 'No authentication available for this model' }); return; }
+                  json(200, { ok: true }); return;
+                }
                 if (!body || typeof body.text !== 'string' || !body.text.trim()) { json(400, { ok: false, error: 'A non-empty text string is required' }); return; }
                 const binding = runtime.binding;
                 if (!binding) { json(503, { ok: false, error: 'Session is switching; retry shortly' }); return; }
                 binding.pi.sendUserMessage(body.text, { deliverAs: 'steer' });
                 json(200, { ok: true });
-              } catch { if (!res.headersSent) json(500, { ok: false, error: 'Unable to submit message' }); }
+              } catch { if (!res.headersSent) json(500, { ok: false, error: 'Unable to apply request' }); }
               return;
             }
             if (path !== '/events' && !assets.has(path!)) { res.writeHead(404); res.end('Not found'); return; }

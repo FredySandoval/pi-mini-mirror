@@ -29,6 +29,16 @@ For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, t
 - Tap the chat/chevron to open a full-screen reply composer. The text area fills the available height above Send/Cancel and shrinks with the mobile keyboard. Cancel/collapse retains the draft; a confirmed submission clears it and collapses. Failed submissions preserve it. Repeated taps are disabled while submitting.
 - Explicit server stop marks the page Offline. After starting the server again, reload that page. Ordinary connection interruptions reconnect automatically and receive a fresh snapshot.
 
+## Settings
+
+Tap the top-right ⚙ for conversation font size (6–28 px, with a preset dropdown) and a session model picker.
+
+Font size is saved atomically in `~/.pi/mini-mirror/settings.json`. It survives restarts and port changes and is shared across devices. Tabs on the same server update immediately; other mirrors load it on reconnect or when opening Settings. Unrelated preferences are preserved; malformed files are reported rather than overwritten.
+
+Models come from Pi's resolved session scope (`enabledModels` / `--models`), or available authenticated models when no scope exists. Scoped selection requires a current Pi runtime exposing `ctx.scopedModels`. Changes use Pi's API while idle and affect only the connected session, not new-session defaults. Pi's own settings and credentials are never modified or sent to the browser.
+
+“Suspend this machine” opens an **Are you sure? Yes/No** confirmation (No is focused by default). Yes runs `systemctl suspend` on the Pi host without sudo. The Pi user must already have permission. The mirror disconnects during sleep; wake the machine physically or with separately configured Wake-on-LAN. Command errors are shown in Settings; a network error may mean the machine is already asleep. This action is independent of Save and also suspends any ongoing Pi work. Like the rest of the mirror, it is available to anyone who can reach the server.
+
 ## Pi integration / limitations
 
 Verified against the locally installed Pi documentation, declarations, and extension loader:

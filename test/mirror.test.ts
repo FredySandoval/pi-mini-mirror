@@ -24,6 +24,35 @@ test('local browser libraries render safely and highlight required languages', (
   assert.doesNotThrow(() => new Script(script));
 });
 
+test('fullscreen composer toggles without losing the draft and uses keyboard viewport height', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /max-height:30dvh|min-height:84px|draft\.oninput/);
+  assert.match(html, /body\.composing #toggle\{display:none\}/);
+  assert.match(html, /body\.composing textarea\{flex:1;min-height:0;overflow:auto\}/);
+  assert.match(html, /body\.composing footer\{flex:1;min-height:0;max-height:none/);
+  assert.match(html, /document\.body\.style\.height=window\.visualViewport\.height\+'px'/);
+  const elements: any = {
+    composer: { hidden: true },
+    toggle: { setAttribute(name, value) { this[name] = value; }, focus() {} },
+    chevron: { style: {} },
+  };
+  let composing = false, focused = false;
+  const draft = { value: 'keep my reply', focus() { focused = true; }, blur() { focused = false; } };
+  const context: any = {
+    $: id => elements[id], draft, following: false,
+    document: { body: { classList: { toggle(name, open) { assert.equal(name, 'composing'); composing = open; } } } },
+  };
+  const expand = html.match(/function expand\(open\)\{[^\n]+/)?.[0];
+  assert.ok(expand);
+  runInNewContext(expand + ';expand(true);', context);
+  assert.equal(composing, true); assert.equal(focused, true);
+  assert.equal(elements.composer.hidden, false);
+  runInNewContext('expand(false);', context);
+  assert.equal(composing, false); assert.equal(focused, false);
+  assert.equal(elements.composer.hidden, true);
+  assert.equal(draft.value, 'keep my reply');
+});
+
 test('separate chat processes isolate history, replies and stop', async () => {
   const source = `
     import mirror from ${JSON.stringify(new URL('../index.ts', import.meta.url).href)};

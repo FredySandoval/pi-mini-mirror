@@ -1,0 +1,13 @@
+{
+  "name": "pi-mini-mirror",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Monitor and reply to the active Pi session from a trusted local network",
+  "keywords": ["pi-package"],
+  "files": ["index.ts", "index.html", "assets", "scripts", "test", "README.md"],
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": { "build": "node scripts/build.mjs", "test": "node --experimental-strip-types --test test/*.test.ts", "prepack": "npm run build" },
+  "dependencies": { "highlight.js": "^11.11.1", "markdown-it": "^14.1.0" },
+  "peerDependencies": { "@mariozechner/pi-coding-agent": "*" },
+  "peerDependenciesMeta": { "@mariozechner/pi-coding-agent": { "optional": true } }
+}

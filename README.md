@@ -1,0 +1,65 @@
+# Pi Mini Mirror v0.1
+
+Monitor the **existing** Pi session on your phone and send quick steering replies. No second agent, database, external assets, or frontend framework.
+
+## Run
+
+Requires a current Pi runtime supporting `agent_settled` and session shutdown reasons, and Node.js 22.6+ for the test command.
+
+```sh
+npm install --omit=peer
+npm run build
+pi -e ./index.ts
+```
+
+In Pi, run `/mirror`, then open the displayed URL on a phone on the same Wi-Fi. Startup tries **8000**, then **8001**, **8002**, and so on until a port is available, binding to `0.0.0.0`. Allow the displayed port through your host firewall if needed. Each Pi chat process has its own mirror: history and replies stay with that chat. Repeating `/mirror` reuses its server; `/mirror stop` closes only that chat's clients and server.
+
+Set `PI_MINI_MIRROR_PORT` before launching Pi to override the starting port (use `0` for an OS-assigned free port). The displayed URL includes the actual listening port. Starts and stops are serialized, including during session shutdown. Tests use dynamically allocated ports and do not require port 8000 to be free.
+
+For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, then restart Pi (or `/reload`). Avoid loading it twice.
+
+**Trusted LAN only. No authentication or HTTPS. Anyone who can reach this port can read the session and submit agent instructions. Never forward this port to the internet.** JSON input, a 32 KiB request limit, same-origin browser POST checks, disabled raw Markdown HTML, and safe link protocols are enforced. These are not authentication.
+
+## Interface
+
+- Connection indicator reports native SSE connection state separately from Working/Idle.
+- Assistant text streams plainly, then renders Markdown and highlighted code on completion.
+- Compact tools show arguments while running and output on completion; long output scrolls.
+- Scroll up without interruption; use “Jump to latest” to resume following.
+- Tap the chat/chevron to reply. Cancel/collapse retains the draft; a confirmed submission clears it and collapses. Failed submissions preserve it. Repeated taps are disabled while submitting.
+- Explicit server stop marks the page Offline. After starting the server again, reload that page. Ordinary connection interruptions reconnect automatically and receive a fresh snapshot.
+
+## Pi integration / limitations
+
+Verified against the locally installed Pi documentation, declarations, and extension loader:
+
+- `ctx.sessionManager.getBranch()` supplies the active path, including pre-compaction conversation history. Internal entries, system prompts, usage, thinking, and signatures are omitted. Image content is represented by a placeholder.
+- Message lifecycle and tool execution events become normalized `update` messages; `agent_settled` refreshes the authoritative snapshot and idle state. Live IDs use role plus Pi message timestamp; tools use Pi tool-call IDs.
+- `pi.sendUserMessage(text, { deliverAs: 'steer' })` submits normally when idle and steers after the current assistant turn/tool calls when busy. The API returns void: HTTP success confirms dispatch to Pi, **not** model completion or eventual delivery after another extension's input interception. Network failures after dispatch can be ambiguous; there is no automatic POST retry.
+- Current Pi replaces extension runtimes on new/resume/fork. A process-global transport survives those specific replacements, clears the old conversation, rejects replies during the gap, and rebinds at `session_start`. Tree navigation sends a fresh snapshot on the existing connection. Quit/reload closes resources using `session_shutdown`.
+- Snapshots synchronously read Pi state and enqueue SSE output, so live event callbacks cannot interleave during snapshot construction. Only the current turn's temporary messages/tool state are retained, not a second history store. Slow SSE clients are disconnected and recover through fresh snapshots.
+- If several private network interfaces exist, the first detected private IPv4 is displayed; on VPN/multi-NIC hosts use the Wi-Fi interface address manually if necessary. Otherwise localhost is the fallback.
+
+## Local assets and tests
+
+Only `markdown-it` and `highlight.js` are runtime dependencies. `scripts/build.mjs` copies Markdown's browser distribution and wraps highlight.js's core plus JavaScript, TypeScript, Python, Bash, JSON, XML/HTML and CSS as a small local bundle. No bundler dependency or CDN is used. Generated `assets/` are included for package distribution; rebuild after dependency updates. Dependencies retain their upstream MIT/BSD license notices.
+
+```sh
+npm run build
+npm test
+npm pack --dry-run
+```
+
+Automated tests cover local library execution, Markdown safety, language availability, browser script syntax, normalization, HTTP methods and validation, occupied-port fallback and same-chat server reuse, SSE live/reconnection snapshots, tool states, replies, session transitions, and shutdown/restart. The installed Pi loader successfully loaded `index.ts`; TypeScript was checked against that runtime's declarations.
+
+### Remaining hands-on acceptance checks
+
+These cannot be established by HTTP/unit tests alone:
+
+- Load in your interactive Pi session and verify live model generation and actual reply delivery.
+- Open on Android/iOS over Wi-Fi; verify keyboard, safe areas, composer, and code scrolling.
+- Sleep/wake the phone and interrupt Wi-Fi; verify native SSE reconnection.
+- Exercise actual `/new`, `/resume`, `/fork`, `/tree`, `/reload`, and Pi exit.
+- Check upward scrolling during a long real session and several simultaneous browser tabs.
+
+The implementation is ready for these checks; physical-device acceptance is not claimed as completed.

@@ -16,7 +16,7 @@ test('preferences persist across restarts; model changes respect scope, idle and
   let command: any, notice = '', busy = false, authenticated = true;
   const ctx: any = { model: models[0], scopedModels: [{ model: models[0] }], modelRegistry: { getAvailable: () => models }, isIdle: () => !busy,
     ui: { notify: text => notice = text }, sessionManager: { getBranch: () => [], getSessionId: () => 'settings' } };
-  mirror({ on() {}, registerCommand: (_name, value) => command = value.handler,
+  mirror({ on() {}, registerFlag() {}, getFlag: () => false, registerCommand: (_name, value) => command = value.handler,
     setModel: async model => { if (!authenticated) return false; ctx.model = model; return true; } } as any);
   const start = async () => { await command('', ctx); return `http://127.0.0.1:${notice.match(/:(\d+)/)![1]}`; };
   try {

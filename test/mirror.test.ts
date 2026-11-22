@@ -66,7 +66,7 @@ test('separate chat processes isolate history, replies and stop', async () => {
         getBranch: () => [{ type: 'message', message: { role: 'user', timestamp: 1, content: id } }]
       }
     };
-    mirror({ on() {}, registerCommand: (_, value) => command = value.handler,
+    mirror({ on() {}, registerFlag() {}, getFlag: () => false, registerCommand: (_, value) => command = value.handler,
       sendUserMessage: text => process.send({ reply: text, id }) });
     process.on('message', async action => { await command(action, ctx); });
     await command('', ctx);
@@ -118,7 +118,7 @@ test('normalization excludes metadata and thinking, keeps tool identity', () => 
 
 test('HTTP, SSE, replies, session replacement, stop and restart', async () => {
   const handlers = new Map(); let command; const sent: unknown[] = []; const notices: string[] = [];
-  const pi: any = { on: (name, fn) => { const list = handlers.get(name) || []; list.push(fn); handlers.set(name, list); }, registerCommand: (_name, value) => { command = value.handler; }, sendUserMessage: (...args) => sent.push(args) };
+  const pi: any = { registerFlag() {}, getFlag: () => false, on: (name, fn) => { const list = handlers.get(name) || []; list.push(fn); handlers.set(name, list); }, registerCommand: (_name, value) => { command = value.handler; }, sendUserMessage: (...args) => sent.push(args) };
   let busy = false, id = 'one'; let branch: any[] = [{ type: 'message', message: { role: 'user', timestamp: 1, content: 'Hello' } }];
   const ctx: any = { ui: { notify: (text) => notices.push(text) }, isIdle: () => !busy, sessionManager: { getBranch: () => branch, getSessionId: () => id } };
   const emit = async (name, event = {}) => { for (const fn of handlers.get(name) || []) await fn(event, ctx); };

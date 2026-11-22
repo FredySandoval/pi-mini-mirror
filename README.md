@@ -16,6 +16,8 @@ In Pi, run `/mirror`, then open the displayed URL on a phone on the same Wi-Fi. 
 
 Set `PI_MINI_MIRROR_PORT` before launching Pi to override the starting port (use `0` for an OS-assigned free port). The displayed URL includes the actual listening port. Starts and stops are serialized, including during session shutdown. Tests use dynamically allocated ports and do not require port 8000 to be free.
 
+To start automatically, use `pi --mirror` with the extension installed, or `pi -e ./index.ts --mirror`. Without the flag, start manually with `/mirror`. The flag also restarts the server after `/reload`; new/resume/fork keep the existing server. `/mirror stop` stays stopped across session switches until manually started or reloaded.
+
 For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, then restart Pi (or `/reload`). Avoid loading it twice.
 
 **Trusted LAN only. No authentication or HTTPS. Anyone who can reach this port can read the session and submit agent instructions. Never forward this port to the internet.** JSON input, a 32 KiB request limit, same-origin browser POST checks, disabled raw Markdown HTML, and safe link protocols are enforced. These are not authentication.

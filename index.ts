@@ -61,6 +61,7 @@ const key = Symbol.for('pi-mini-mirror.transport.v1');
 const globals = globalThis as typeof globalThis & { [key]?: Runtime };
 
 export default function mirror(pi: ExtensionAPI) {
+  pi.registerFlag('mirror', { description: 'Start the trusted-LAN mirror automatically', type: 'boolean', default: false });
   const runtime: Runtime = globals[key] ??= { clients: new Set(), temporary: new Map() };
   const send = (client: ServerResponse, event: string, data: unknown) => {
     if (client.destroyed || client.writableLength > 1024 * 1024) { client.destroy(); runtime.clients.delete(client); return; }
@@ -102,9 +103,10 @@ export default function mirror(pi: ExtensionAPI) {
     runtime.server = undefined;
   };
   const stop = () => transition(stopNow);
-  pi.on('session_start', (_e, ctx) => {
+  pi.on('session_start', async (event, ctx) => {
     runtime.binding = { pi, ctx }; runtime.temporary.clear();
     broadcast('snapshot', snapshot());
+    if (pi.getFlag('mirror') && ['startup', 'reload'].includes(event.reason)) await runMirror('', ctx);
   });
   pi.on('session_shutdown', async (event) => {
     runtime.binding = undefined; runtime.temporary.clear();
@@ -138,9 +140,7 @@ export default function mirror(pi: ExtensionAPI) {
   pi.on('agent_start', (_e, ctx) => { runtime.binding = { pi, ctx }; broadcast('status', { busy: true }); });
   pi.on('agent_settled', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', snapshot()); });
 
-  pi.registerCommand('mirror', {
-    description: 'Start the trusted-LAN session mirror, or /mirror stop',
-    handler: (args, ctx) => transition(async () => {
+  const runMirror = (args: string, ctx: ExtensionContext) => transition(async () => {
       if (args.trim() === 'stop') { await stopNow(); ctx.ui.notify('Mirror stopped', 'info'); return; }
       if (args.trim()) { ctx.ui.notify('Usage: /mirror [stop]', 'warning'); return; }
       runtime.binding = { pi, ctx };
@@ -244,6 +244,9 @@ export default function mirror(pi: ExtensionAPI) {
       }
       const address = runtime.server!.address();
       ctx.ui.notify(`Mirror running at ${accessURL(typeof address === 'object' && address ? address.port : 8000)}\nTrusted network only: anyone with access can read and reply.`, 'info');
-    }),
+    });
+  pi.registerCommand('mirror', {
+    description: 'Start the trusted-LAN session mirror, or /mirror stop',
+    handler: runMirror,
   });
 }

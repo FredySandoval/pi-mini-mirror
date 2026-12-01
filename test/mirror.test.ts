@@ -174,6 +174,22 @@ test('HTTP, SSE, replies, session replacement, stop and restart', async () => {
     await emit('message_update', { message: { role: 'assistant', timestamp: 2, content: [{type:'text',text:'streaming'}] } });
     assert.match(await next(), /"streaming":true/);
     const reconnect = await open(); assert.match(await reconnect(), /streaming/);
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKXcAAAAASUVORK5CYII=';
+    const message = { role: 'user', timestamp: 3, content: [{ type: 'image', mimeType: 'image/png', data: png }] };
+    await emit('message_start', { message });
+    const update = await next();
+    assert.ok(!update.includes(png));
+    const row = JSON.parse(update.split('\ndata: ')[1]);
+    assert.equal(row.text, '');
+    const imageURL = base + row.images[0];
+    const image = await fetch(imageURL);
+    assert.equal(image.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), Buffer.from(png, 'base64'));
+    branch.push({ type: 'message', message });
+    await emit('turn_end');
+    const history = await open();
+    assert.ok((await history()).includes(row.images[0]));
+    assert.equal((await fetch(imageURL)).status, 200);
     await emit('tool_execution_start', { toolCallId: 't1', toolName: 'bash', args: {command:'pwd'} });
     assert.match(await next(), /running/);
     await emit('tool_execution_end', { toolCallId: 't1', toolName: 'bash', result: {content:[{type:'text',text:'done'}]}, isError:false });
@@ -181,6 +197,7 @@ test('HTTP, SSE, replies, session replacement, stop and restart', async () => {
     await emit('session_shutdown', { reason: 'new' }); assert.match(await next(), /"messages":\[\]/);
     assert.equal((await post('{"text":"switching"}')).status, 503);
     id = 'two'; branch = []; await emit('session_start'); assert.match(await next(), /"session":"two"/);
+    assert.equal((await fetch(imageURL)).status, 404);
     await command('stop', ctx); assert.match(await next(), /stopped/);
     // Stop must wait for an in-flight start, rather than leaving a server alive.
     await Promise.all([command('', ctx), command('stop', ctx)]);

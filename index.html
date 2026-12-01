@@ -9,11 +9,12 @@
 :root{color-scheme:dark;font:16px/1.55 system-ui,sans-serif;background:#17191c;color:#e1e3e6}*{box-sizing:border-box}body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);overflow:hidden}header{display:flex;justify-content:flex-end;gap:12px;padding:5px 12px;font-size:12px;color:#a8adb5;border-bottom:1px solid #2d3036}#connection::before{content:'●';margin-right:5px;color:#d9aa58}#connection[data-state=live]::before{color:#7dc69a}#connection[data-state=offline]::before{color:#d97575}main{flex:1;min-height:0;overflow:auto;overflow-anchor:none;padding:12px;scroll-behavior:auto}article{margin:0 0 18px;min-width:0;overflow-wrap:anywhere}article.user{margin-left:12%;padding:8px 12px;background:#272c35;border-radius:8px}article.tool{font-size:13px;border-left:2px solid #535c69;padding-left:9px;color:#b7bec8}article.tool pre{max-height:240px;overflow:auto;white-space:pre-wrap}article.tool.error{border-color:#dc7777}article small{display:block;font-size:11px;color:#9ba4b1}.stream{white-space:pre-wrap;font-family:inherit;margin:0}p{margin:0 0 10px}pre{max-width:100%;overflow-x:auto;background:#0d1117;padding:12px;border-radius:4px;font-size:13px;line-height:1.5}pre code{white-space:pre-wrap;overflow-wrap:anywhere}code{font-family:ui-monospace,monospace}p code{background:#292d33;padding:1px 4px}a{color:#9ac3fa}blockquote{border-left:3px solid #59616e;margin-left:0;padding-left:12px;color:#b8c0cb}table{display:block;overflow:auto;border-collapse:collapse}td,th{border:1px solid #454b55;padding:5px 9px}.language{font:11px system-ui;color:#9ba4b1;margin-bottom:-10px}button{font:inherit;color:inherit;background:#2b3039;border:1px solid #484f5b;border-radius:5px;min-height:44px;padding:6px 14px;cursor:pointer}button:disabled{opacity:.5;cursor:wait}footer{width:100%;min-width:0;border-top:1px solid #30343b;padding:0 0 env(safe-area-inset-bottom);flex-shrink:0;max-height:55%;overflow:auto}#toggle{display:flex;align-items:center;justify-content:center;gap:6px;margin:auto;background:none;border:0;width:70px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7}#composer{width:100%;min-width:0;margin:0;padding:8px 0}textarea{display:block;width:100%;max-width:100%;resize:none;min-height:0;background:#20242a;color:inherit;border:1px solid #545e6c;border-radius:5px;padding:10px;font:16px/1.4 system-ui}#actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}#error{color:#f29a9a;font-size:13px}#latest{position:absolute;bottom:70px;right:16px;font-size:13px;min-height:36px}body.composing header,body.composing main,body.composing #latest{display:none}body.composing footer{flex:1;min-height:0;max-height:none;display:flex;flex-direction:column;overflow:hidden}body.composing #toggle{display:none}body.composing #composer{flex:1;min-height:0;display:flex;flex-direction:column}body.composing textarea{flex:1;min-height:0;overflow:auto}#actions{flex-shrink:0}#error{flex-shrink:0;max-height:25%;overflow:auto} [hidden]{display:none!important}
 header{align-items:center}#settings-toggle{padding:4px 10px;font-size:22px;background:none}dialog{color:inherit;background:#20242a;border:1px solid #545e6c;border-radius:8px;width:min(92vw,440px);font:16px/1.5 system-ui}dialog::backdrop{background:#0009}dialog label{display:block;margin:16px 0}dialog select,dialog input{width:100%;font:inherit;color:inherit;background:#17191c;padding:8px;border:1px solid #545e6c;border-radius:4px}#settings-error{color:#f29a9a}#conversation{font-size:var(--chat-font-size,16px)}#conversation article.tool,#conversation pre{font-size:.8125em}#conversation article small{font-size:.6875em}#conversation .language{font-size:.6875em}
 #settings-actions,.confirmation-actions{display:flex;justify-content:flex-end;gap:8px}.font-size-control{display:flex;gap:0;margin-bottom:12px}.font-size-control input{flex:1;min-width:0;border-radius:4px 0 0 4px}.font-size-control select{width:64px;flex-shrink:0;border-radius:0 4px 4px 0;cursor:pointer}
+.attachment{display:block;max-width:100%;height:auto;margin:6px 0;border-radius:4px}
 </style>
 <script src="/assets/markdown-it.js"></script><script src="/assets/highlight.js"></script>
 </head>
 <body>
-<header><span id="processing">Idle</span><span id="connection" data-state="reconnecting" role="status">Reconnecting</span><button id="settings-toggle" aria-label="Settings" aria-haspopup="dialog">⚙</button></header>
+<header><span id="processing">Idle</span><span id="connection" data-state="reconnecting" role="status">Reconnecting</span><button id="retry-connection" hidden>Retry connection</button><button id="settings-toggle" aria-label="Settings" aria-haspopup="dialog">⚙</button></header>
 <dialog id="settings-dialog" aria-labelledby="settings-title">
 <h2 id="settings-title">Settings</h2>
 <form id="preferences-form"><label for="font-size">Font size (6–28 px)</label><div class="font-size-control"><input id="font-size" type="number" min="6" max="28" step="1" required><select id="font-presets" aria-label="Font size presets"><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>20</option></select></div>
@@ -49,6 +50,10 @@ function upsert(m){
  const body=node.lastChild;
  if(m.streaming||m.role==='tool'){const pre=document.createElement('pre');pre.className='stream';pre.textContent=m.text;body.replaceChildren(pre);}
  else{body.innerHTML=md.render(m.text);for(const code of body.querySelectorAll('pre code')){const match=code.className.match(/language-([\w+-]+)/);if(match){const label=document.createElement('div');label.className='language';label.textContent=match[1];code.parentNode.before(label);}}}
+ for(const src of m.images||[]){
+  const img=document.createElement('img');img.className='attachment';img.alt='Image attachment';
+  img.addEventListener('load',()=>{if(following)bottom();});img.src=src;body.append(img);
+ }
 }
 function flush(){frame=0;const follow=following;for(const m of pending.values())upsert(m);pending.clear();if(follow)bottom();else latest.hidden=false;}
 function update(m){pending.set(m.id,m);if(!frame)frame=requestAnimationFrame(flush);}
@@ -70,15 +75,28 @@ $('suspend-yes').onclick=async()=>{
  finally{$('suspend-machine').disabled=false;}
 };
 $('preferences-form').onsubmit=async e=>{e.preventDefault();$('settings-save').disabled=true;let fontSaved=false;const fontSize=Number($('font-size').value),model=$('model-choice').value,changeModel=!$('model-choice').disabled&&model&&model!==activeModel;try{await request('/settings',{fontSize});fontSaved=true;applyPreferences({fontSize});if(changeModel)await request('/model',{model});await loadSettings();$('settings-error').textContent='Settings saved.';}catch(error){$('settings-error').textContent=(fontSaved?'Font size saved; model change failed: ':'')+error.message;}finally{$('settings-save').disabled=false;}};
-function status(state){$('connection').dataset.state=state.toLowerCase();$('connection').textContent=state;}
-const events=new EventSource('/events');
-events.onopen=()=>{status('Live');loadSettings();};
+function status(state){$('connection').dataset.state=state.toLowerCase();$('connection').textContent=state;$('retry-connection').hidden=state==='Live';}
+let connection,retryTimer;
+function retry(){
+ if(connection?.readyState===EventSource.OPEN)return;
+ clearTimeout(retryTimer);retryTimer=undefined;
+ connection?.close();
+ connect();
+}
+function retryLater(){
+ if(retryTimer===undefined&&navigator.onLine!==false)retryTimer=setTimeout(retry,3000);
+}
+function connect(){
+ const events=connection=new EventSource('/events');
+ events.onopen=()=>{status('Live');loadSettings();};
 events.addEventListener('preferences',e=>applyPreferences(JSON.parse(e.data)));
 events.addEventListener('settings',e=>applySettings(JSON.parse(e.data)));
-events.onerror=()=>status(navigator.onLine===false||events.readyState===EventSource.CLOSED?'Offline':'Reconnecting');
-window.addEventListener('offline',()=>status('Offline'));
-window.addEventListener('online',()=>{if(events.readyState!==EventSource.OPEN)status('Reconnecting');});
-events.addEventListener('stopped',()=>{events.close();status('Offline');});
+events.onerror=()=>{
+ const closed=events.readyState===EventSource.CLOSED;
+ status(navigator.onLine===false||closed||$('connection').dataset.state==='offline'?'Offline':'Reconnecting');
+ if(closed)retryLater();
+};
+events.addEventListener('stopped',()=>{events.close();status('Offline');retryLater();});
 events.addEventListener('snapshot',e=>{
  const data=JSON.parse(e.data),changed=session!==data.session,position=chat.scrollTop,follow=following;
  if(frame)cancelAnimationFrame(frame);frame=0;pending.clear();
@@ -91,6 +109,23 @@ events.addEventListener('snapshot',e=>{
 });
 events.addEventListener('update',e=>update(JSON.parse(e.data)));
 events.addEventListener('status',e=>{const busy=JSON.parse(e.data).busy;$('processing').textContent=busy?'Working':'Idle';if(busy)$('model-choice').disabled=true;});
+}
+$('retry-connection').onclick=retry;
+window.addEventListener('offline',()=>status('Offline'));
+window.addEventListener('online',()=>{status(connection.readyState===EventSource.OPEN?'Live':'Reconnecting');retry();});
+// The transcript scrolls independently, so mobile browser pull-to-refresh may not fire.
+let pull;
+chat.addEventListener('touchstart',e=>{
+ const t=e.touches[0];
+ pull=e.touches.length===1&&chat.scrollTop<=0&&connection.readyState!==EventSource.OPEN?t:null;
+},{passive:true});
+chat.addEventListener('touchcancel',()=>{pull=null;},{passive:true});
+chat.addEventListener('touchend',e=>{
+ const t=e.changedTouches[0];
+ if(pull&&e.touches.length===0&&t.identifier===pull.identifier&&t.clientY-pull.clientY>=70&&Math.abs(t.clientX-pull.clientX)<50)retry();
+ pull=null;
+},{passive:true});
+connect();
 function expand(open){document.body.classList.toggle('composing',open);$('composer').hidden=!open;$('toggle').setAttribute('aria-expanded',String(open));$('toggle').setAttribute('aria-label',open?'Collapse reply composer':'Open reply composer');$('chevron').style.transform=open?'rotate(180deg)':'';if(open)draft.focus();else{draft.blur();$('toggle').focus({preventScroll:true});if(following)bottom();}}
 $('toggle').onclick=()=>expand($('composer').hidden);$('cancel').onclick=()=>expand(false);
 $('composer').onsubmit=async e=>{

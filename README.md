@@ -20,7 +20,7 @@ To start automatically, use `pi --mirror` with the extension installed, or `pi -
 
 For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, then restart Pi (or `/reload`). Avoid loading it twice.
 
-**Trusted LAN only. No authentication or HTTPS. Anyone who can reach this port can read the session and submit agent instructions. Never forward this port to the internet.** JSON input, a 32 KiB request limit, same-origin browser POST checks, disabled raw Markdown HTML, and safe link protocols are enforced. These are not authentication.
+**Trusted LAN only. No authentication or HTTPS. Anyone who can reach this port can read the session, including inline images attached to user messages, and submit agent instructions. Never forward this port to the internet.** JSON input, a 32 KiB request limit, same-origin browser POST checks, disabled raw Markdown HTML, and safe link protocols are enforced. These are not authentication.
 
 ## Interface
 
@@ -29,7 +29,7 @@ For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, t
 - Compact tools show arguments while running and output on completion; long output scrolls.
 - Scroll up without interruption; use “Jump to latest” to resume following.
 - Tap the chat/chevron to open a full-screen reply composer. The text area fills the available height above Send/Cancel and shrinks with the mobile keyboard. Cancel/collapse retains the draft; a confirmed submission clears it and collapses. Failed submissions preserve it. Repeated taps are disabled while submitting.
-- Explicit server stop marks the page Offline. After starting the server again, reload that page. Ordinary connection interruptions reconnect automatically and receive a fresh snapshot.
+- An explicit server stop marks the page Offline. When the mirror restarts at the same URL, the open page reconnects automatically and receives a fresh snapshot. To retry immediately, tap **Retry connection** or pull down from the top of the transcript on mobile. If the server starts on a different port, open the new URL printed by Pi.
 
 ## Settings
 

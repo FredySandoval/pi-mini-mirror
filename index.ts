@@ -33,7 +33,16 @@ function saveFontSize(fontSize: number) {
   renameSync(temp, file);
 }
 
-export type MirrorMessage = { id: string; role: string; text: string; name?: string; state?: string; streaming?: boolean };
+type ImageAttachment = { type: 'image'; mimeType: string; data: string };
+export type MirrorMessage = { id: string; role: string; text: string; name?: string; state?: string; streaming?: boolean; attachments?: ImageAttachment[] };
+function isImage(block: any): block is ImageAttachment {
+  return block?.type === 'image' && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(block.mimeType)
+    && typeof block.data === 'string' && block.data.length > 0;
+}
+function browserMessage({ attachments, ...message }: MirrorMessage, session: string | undefined) {
+  if (!attachments?.length || !session) return message;
+  return { ...message, images: attachments.map((_, i) => '/image?' + new URLSearchParams({ session, id: message.id, index: String(i) })) };
+}
 type Message = { role: string; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; isError?: boolean; errorMessage?: string };
 export function textContent(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -44,7 +53,10 @@ export function normalize(message: Message, streaming = false): MirrorMessage[] 
   const id = `${message.role}:${message.timestamp}`;
   if (message.role === 'toolResult') return [{ id: `tool:${message.toolCallId}`, role: 'tool', name: message.toolName, text: textContent(message.content), state: message.isError ? 'error' : 'completed' }];
   if (message.role !== 'user' && message.role !== 'assistant') return [];
-  const result: MirrorMessage[] = [{ id, role: message.role, text: textContent(message.content) || message.errorMessage || '', streaming }];
+  const blocks = Array.isArray(message.content) ? message.content : undefined;
+  const attachments = message.role === 'user' ? blocks?.filter(isImage) : undefined;
+  const text = textContent(attachments?.length ? blocks?.filter(block => !isImage(block)) : message.content);
+  const result: MirrorMessage[] = [{ id, role: message.role, text: text || message.errorMessage || '', streaming, ...(attachments?.length ? { attachments } : {}) }];
   if (Array.isArray(message.content)) for (const block of message.content) {
     if (block.type === 'toolCall') result.push({ id: `tool:${block.id}`, role: 'tool', name: block.name, text: JSON.stringify(block.arguments, null, 2), state: 'pending' });
   }
@@ -77,6 +89,10 @@ export default function mirror(pi: ExtensionAPI) {
     for (const [id, m] of runtime.temporary) messages.set(id, m);
     return { session: binding?.ctx.sessionManager.getSessionId(), messages: [...messages.values()], busy: binding ? !binding.ctx.isIdle() : false };
   };
+  const browserSnapshot = () => {
+    const state = snapshot();
+    return { ...state, messages: state.messages.map(message => browserMessage(message, state.session)) };
+  };
   const modelsFor = (ctx: ExtensionContext) => ctx.scopedModels?.length ? ctx.scopedModels.map(entry => entry.model) : ctx.modelRegistry.getAvailable();
   const settings = () => {
     const ctx = runtime.binding?.ctx;
@@ -105,15 +121,15 @@ export default function mirror(pi: ExtensionAPI) {
   const stop = () => transition(stopNow);
   pi.on('session_start', async (event, ctx) => {
     runtime.binding = { pi, ctx }; runtime.temporary.clear();
-    broadcast('snapshot', snapshot());
+    broadcast('snapshot', browserSnapshot());
     if (pi.getFlag('mirror') && ['startup', 'reload'].includes(event.reason)) await runMirror('', ctx);
   });
   pi.on('session_shutdown', async (event) => {
     runtime.binding = undefined; runtime.temporary.clear();
-    if (['new', 'resume', 'fork'].includes(event.reason)) broadcast('snapshot', snapshot());
+    if (['new', 'resume', 'fork'].includes(event.reason)) broadcast('snapshot', browserSnapshot());
     else await stop();
   });
-  pi.on('session_tree', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', snapshot()); });
+  pi.on('session_tree', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', browserSnapshot()); });
   const messageEvent = (e: { message: Message }, ctx: ExtensionContext, complete: boolean) => {
     runtime.binding = { pi, ctx };
     const streaming = !complete && e.message.role === 'assistant';
@@ -121,8 +137,11 @@ export default function mirror(pi: ExtensionAPI) {
       // Tool lifecycle owns running/result updates; assistant updates only introduce calls.
       if (m.role === 'tool' && runtime.temporary.has(m.id) && m.state === 'pending') continue;
       const previous = runtime.temporary.get(m.id);
-      if (previous && previous.text === m.text && previous.streaming === m.streaming && previous.state === m.state) continue;
-      runtime.temporary.set(m.id, m); broadcast('update', m);
+      if (previous && previous.text === m.text && previous.streaming === m.streaming && previous.state === m.state
+        && previous.attachments?.length === m.attachments?.length
+        && (!m.attachments || m.attachments.every((image, i) => image.data === previous.attachments?.[i]?.data && image.mimeType === previous.attachments?.[i]?.mimeType))) continue;
+      runtime.temporary.set(m.id, m);
+      broadcast('update', browserMessage(m, ctx.sessionManager.getSessionId()));
     }
   };
   pi.on('message_start', (e, ctx) => messageEvent(e, ctx, false));
@@ -138,7 +157,7 @@ export default function mirror(pi: ExtensionAPI) {
   });
   pi.on('turn_end', () => { runtime.temporary.clear(); });
   pi.on('agent_start', (_e, ctx) => { runtime.binding = { pi, ctx }; broadcast('status', { busy: true }); });
-  pi.on('agent_settled', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', snapshot()); });
+  pi.on('agent_settled', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', browserSnapshot()); });
 
   const runMirror = (args: string, ctx: ExtensionContext) => transition(async () => {
       if (args.trim() === 'stop') { await stopNow(); ctx.ui.notify('Mirror stopped', 'info'); return; }
@@ -154,6 +173,18 @@ export default function mirror(pi: ExtensionAPI) {
             const json = (status: number, data: unknown) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
             res.setHeader('X-Content-Type-Options', 'nosniff');
             const path = req.url;
+            if (path?.startsWith('/image?')) {
+              if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
+              const params = new URLSearchParams(path.slice('/image?'.length));
+              const state = snapshot();
+              const index = params.get('index') ?? '';
+              const image = state.session === params.get('session') && /^\d+$/.test(index)
+                ? state.messages.find(m => m.id === params.get('id'))?.attachments?.[Number(index)] : undefined;
+              if (!image) { res.writeHead(404); res.end(); return; }
+              res.writeHead(200, { 'Content-Type': image.mimeType, 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
+              res.end(Buffer.from(image.data, 'base64'));
+              return;
+            }
             if (path === '/settings' && req.method === 'GET') {
               try { json(200, settings()); } catch { json(500, { error: 'Unable to read mirror settings' }); }
               return;
@@ -208,11 +239,11 @@ export default function mirror(pi: ExtensionAPI) {
               res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
               runtime.clients.add(res);
               // Synchronous branch read and write cannot interleave with Pi events.
-              send(res, 'snapshot', snapshot());
+              send(res, 'snapshot', browserSnapshot());
               res.on('close', () => runtime.clients.delete(res));
             } else {
               const [type, data] = assets.get(path!)!;
-              res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" }); res.end(data);
+              res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" }); res.end(data);
             }
           });
           server.requestTimeout = 15000;

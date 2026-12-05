@@ -2,7 +2,7 @@
 
 Monitor the **existing** Pi session on your phone and send quick steering replies. No second agent, database, external assets, or frontend framework.
 
-<img width="1199" height="1312" alt="Pi Mini Mirror Mobile Terminal" src="https://github.com/user-attachments/assets/fdbc6f79-5f68-4ca2-a390-f6ea7054225f" />
+<img  height="400" alt="Pi Mini Mirror Mobile Terminal" src="https://github.com/user-attachments/assets/fdbc6f79-5f68-4ca2-a390-f6ea7054225f" />
 
 
 ## Run

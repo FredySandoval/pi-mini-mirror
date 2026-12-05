@@ -2,6 +2,9 @@
 
 Monitor the **existing** Pi session on your phone and send quick steering replies. No second agent, database, external assets, or frontend framework.
 
+<img width="1199" height="1312" alt="Pi Mini Mirror Mobile Terminal" src="https://github.com/user-attachments/assets/fdbc6f79-5f68-4ca2-a390-f6ea7054225f" />
+
+
 ## Run
 
 Requires a current Pi runtime supporting `agent_settled` and session shutdown reasons, and Node.js 22.6+ for the test command.

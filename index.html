@@ -48,6 +48,14 @@ function upsert(m){
  const signature=JSON.stringify(m);if(node.dataset.signature===signature)return;node.dataset.signature=signature;
  node.className=m.role+(m.state?' '+m.state:'');node.firstChild.textContent=m.role==='tool'?`${m.name||'Tool'} · ${m.state||''}`:m.role==='user'?'You':'Pi';
  const body=node.lastChild;
+ if(m.role==='echo-context'){
+  node.firstChild.textContent='';node.firstChild.hidden=true;
+  const details=document.createElement('details');details.open=body.firstChild?.open===true;
+  const summary=document.createElement('summary');summary.textContent='Echo context';
+  const pre=document.createElement('pre');pre.className='stream';pre.textContent=m.text;
+  details.append(summary,pre);body.replaceChildren(details);return;
+ }
+ node.firstChild.hidden=false;
  if(m.streaming||m.role==='tool'){const pre=document.createElement('pre');pre.className='stream';pre.textContent=m.text;body.replaceChildren(pre);}
  else{body.innerHTML=md.render(m.text);for(const code of body.querySelectorAll('pre code')){const match=code.className.match(/language-([\w+-]+)/);if(match){const label=document.createElement('div');label.className='language';label.textContent=match[1];code.parentNode.before(label);}}}
  for(const src of m.images||[]){

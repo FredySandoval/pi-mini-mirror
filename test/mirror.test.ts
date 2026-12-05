@@ -171,6 +171,16 @@ test('HTTP, SSE, replies, session replacement, stop and restart', async () => {
       };
     };
     const next = await open(); assert.match(await next(), /Hello/);
+    const echo = { customType: 'echo-context', content: '<echo-context>\nmeeting notes\n</echo-context>', display: true };
+    branch.push({ ...echo, type: 'custom_message', id: 'echo-one' });
+    branch.push({ ...echo, type: 'custom_message', id: 'private', display: false, content: 'hidden transcript' });
+    // Pi saves context-only messages without emitting an extension event.
+    // The already-connected browser must receive this append without reloading.
+    const echoUpdate = JSON.parse((await next()).split('\ndata: ')[1]);
+    assert.deepEqual(echoUpdate, { id: 'custom:echo-one', role: 'echo-context', text: echo.content });
+    const echoHistory = await open();
+    const echoSnapshot = JSON.parse((await echoHistory()).split('\ndata: ')[1]);
+    assert.deepEqual(echoSnapshot.messages.filter(m => m.role === 'echo-context'), [echoUpdate]);
     await emit('message_update', { message: { role: 'assistant', timestamp: 2, content: [{type:'text',text:'streaming'}] } });
     assert.match(await next(), /"streaming":true/);
     const reconnect = await open(); assert.match(await reconnect(), /streaming/);

@@ -31,6 +31,7 @@ For persistent installation: `pi install /absolute/path/to/06_pi-mini-mirror`, t
 - Assistant text streams plainly, then renders Markdown and highlighted code on completion.
 - Compact tools show arguments while running and output on completion; long output scrolls.
 - Scroll up without interruption; use “Jump to latest” to resume following.
+- Click a collapsed **Echo context** row to read the full transcript. Only context marked visible by Pi Echo is mirrored; it is available to connected mirror clients.
 - Tap the chat/chevron to open a full-screen reply composer. The text area fills the available height above Send/Cancel and shrinks with the mobile keyboard. Cancel/collapse retains the draft; a confirmed submission clears it and collapses. Failed submissions preserve it. Repeated taps are disabled while submitting.
 - An explicit server stop marks the page Offline. When the mirror restarts at the same URL, the open page reconnects automatically and receives a fresh snapshot. To retry immediately, tap **Retry connection** or pull down from the top of the transcript on mobile. If the server starts on a different port, open the new URL printed by Pi.
 

@@ -43,7 +43,7 @@ function browserMessage({ attachments, ...message }: MirrorMessage, session: str
   if (!attachments?.length || !session) return message;
   return { ...message, images: attachments.map((_, i) => '/image?' + new URLSearchParams({ session, id: message.id, index: String(i) })) };
 }
-type Message = { role: string; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; isError?: boolean; errorMessage?: string };
+type Message = { role: string; customType?: string; display?: boolean; timestamp?: number; content?: unknown; toolCallId?: string; toolName?: string; isError?: boolean; errorMessage?: string };
 export function textContent(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -52,6 +52,9 @@ export function textContent(content: unknown): string {
 export function normalize(message: Message, streaming = false): MirrorMessage[] {
   const id = `${message.role}:${message.timestamp}`;
   if (message.role === 'toolResult') return [{ id: `tool:${message.toolCallId}`, role: 'tool', name: message.toolName, text: textContent(message.content), state: message.isError ? 'error' : 'completed' }];
+  if (message.role === 'custom' && message.customType === 'echo-context' && message.display === true) {
+    return [{ id, role: 'echo-context', text: textContent(message.content) }];
+  }
   if (message.role !== 'user' && message.role !== 'assistant') return [];
   const blocks = Array.isArray(message.content) ? message.content : undefined;
   const attachments = message.role === 'user' ? blocks?.filter(isImage) : undefined;
@@ -67,7 +70,7 @@ export function accessURL(port = 8000): string {
   const privateIP = ips.find(ip => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip));
   return `http://${privateIP || 'localhost'}:${port}`;
 }
-type Runtime = { transition?: Promise<void>; server?: Server; clients: Set<ServerResponse>; binding?: { pi: ExtensionAPI; ctx: ExtensionContext }; temporary: Map<string, MirrorMessage>; heartbeat?: ReturnType<typeof setInterval> };
+type Runtime = { transition?: Promise<void>; server?: Server; clients: Set<ServerResponse>; binding?: { pi: ExtensionAPI; ctx: ExtensionContext }; temporary: Map<string, MirrorMessage>; heartbeat?: ReturnType<typeof setInterval>; echoPoll?: ReturnType<typeof setInterval> };
 // Session replacement recreates extensions. Only the transport survives; no session history is cached.
 const key = Symbol.for('pi-mini-mirror.transport.v1');
 const globals = globalThis as typeof globalThis & { [key]?: Runtime };
@@ -84,7 +87,14 @@ export default function mirror(pi: ExtensionAPI) {
     const binding = runtime.binding;
     const messages = new Map<string, MirrorMessage>();
     if (binding) for (const entry of binding.ctx.sessionManager.getBranch()) {
-      if (entry.type === 'message') for (const m of normalize(entry.message)) messages.set(m.id, m);
+      if (entry.type === 'message') {
+        for (const m of normalize(entry.message)) messages.set(m.id, m);
+      } else if (entry.type === 'custom_message') {
+        for (const m of normalize({ ...entry, role: 'custom' })) {
+          const id = `custom:${entry.id}`;
+          messages.set(id, { ...m, id });
+        }
+      }
     }
     for (const [id, m] of runtime.temporary) messages.set(id, m);
     return { session: binding?.ctx.sessionManager.getSessionId(), messages: [...messages.values()], busy: binding ? !binding.ctx.isIdle() : false };
@@ -93,6 +103,20 @@ export default function mirror(pi: ExtensionAPI) {
     const state = snapshot();
     return { ...state, messages: state.messages.map(message => browserMessage(message, state.session)) };
   };
+  // Context-only appends are saved by Pi without an extension message event.
+  const echoRows = () => {
+    const ctx = runtime.binding?.ctx;
+    const rows = new Map<string, MirrorMessage>();
+    for (const entry of ctx?.sessionManager.getBranch() ?? []) {
+      if (entry.type !== 'custom_message') continue;
+      for (const m of normalize({ ...entry, role: 'custom' })) {
+        const id = `custom:${entry.id}`;
+        rows.set(`${ctx!.sessionManager.getSessionId()}:${id}`, { ...m, id });
+      }
+    }
+    return rows;
+  };
+  let sentEcho = new Map<string, MirrorMessage>();
   const modelsFor = (ctx: ExtensionContext) => ctx.scopedModels?.length ? ctx.scopedModels.map(entry => entry.model) : ctx.modelRegistry.getAvailable();
   const settings = () => {
     const ctx = runtime.binding?.ctx;
@@ -114,6 +138,7 @@ export default function mirror(pi: ExtensionAPI) {
     for (const c of runtime.clients) c.end();
     runtime.clients.clear();
     clearInterval(runtime.heartbeat);
+    clearInterval(runtime.echoPoll);
     const server = runtime.server;
     if (server) await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     runtime.server = undefined;
@@ -132,6 +157,7 @@ export default function mirror(pi: ExtensionAPI) {
   pi.on('session_tree', (_e, ctx) => { runtime.binding = { pi, ctx }; runtime.temporary.clear(); broadcast('snapshot', browserSnapshot()); });
   const messageEvent = (e: { message: Message }, ctx: ExtensionContext, complete: boolean) => {
     runtime.binding = { pi, ctx };
+    if (e.message.role === 'custom') return;
     const streaming = !complete && e.message.role === 'assistant';
     for (const m of normalize(e.message, streaming)) {
       // Tool lifecycle owns running/result updates; assistant updates only introduce calls.
@@ -237,6 +263,7 @@ export default function mirror(pi: ExtensionAPI) {
             if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }); res.end(); return; }
             if (path === '/events') {
               res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+              if (!runtime.clients.size) sentEcho = echoRows();
               runtime.clients.add(res);
               // Synchronous branch read and write cannot interleave with Pi events.
               send(res, 'snapshot', browserSnapshot());
@@ -269,6 +296,15 @@ export default function mirror(pi: ExtensionAPI) {
           server.on('error', error => ctx.ui.notify(`Mirror server: ${error.message}`, 'error'));
           runtime.heartbeat = setInterval(() => { for (const c of runtime.clients) { if (c.writableLength > 1024 * 1024) c.destroy(); else c.write(': heartbeat\n\n'); } }, 15000);
           runtime.heartbeat.unref();
+          runtime.echoPoll = setInterval(() => {
+            if (!runtime.clients.size) return;
+            const current = echoRows();
+            for (const [key, row] of current) {
+              if (sentEcho.get(key)?.text !== row.text) broadcast('update', row);
+            }
+            sentEcho = current;
+          }, 1000);
+          runtime.echoPoll.unref();
         } catch (error) {
           ctx.ui.notify(`Cannot start mirror starting at port ${process.env.PI_MINI_MIRROR_PORT ?? 8000}: ${(error as Error).message}. Run npm run build if assets are missing.`, 'error'); return;
         }
